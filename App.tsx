@@ -6,6 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import TextRecognition from '@react-native-ml-kit/text-recognition';
+import {readPaymentsWithMigration} from './src/data/legacyMigration';
 type Line={id:number;description:string;persons:string;rate:string;mode:'fixed'|'multiply'};
 type Payment={id:string;name:string;phone:string;site:string;date:string;lines:Line[];total:number;imageUri?:string};
 type Screen='home'|'entry'|'history'|'details'|'scan'|'reports'|'settings'|'labour'|'saved'|'receipt';
@@ -21,11 +22,12 @@ const parseSheet=(text:string)=>{const rows=text.split(/\r?\n/).map(x=>x.trim())
 const escapeHtml=(x:string)=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
 function AppMain(){
  const [page,setPage]=useState<Screen>('home'),[records,setRecords]=useState<Payment[]>([]),[ready,setReady]=useState(false);
+ const [storageWriteAllowed,setStorageWriteAllowed]=useState(false);
  const [name,setName]=useState(''),[phone,setPhone]=useState(''),[site,setSite]=useState(''),[date,setDate]=useState(today()),[lines,setLines]=useState<Line[]>(base()),[photo,setPhoto]=useState<string|undefined>();
  const [scanning,setScanning]=useState(false),[scanResult,setScanResult]=useState(''),[scanStatus,setScanStatus]=useState(''),[aiEndpoint,setAiEndpoint]=useState(''),[aiAccessToken,setAiAccessToken]=useState('');
  const [selected,setSelected]=useState<Payment|null>(null),[editing,setEditing]=useState<string|null>(null),[search,setSearch]=useState(''),[custom,setCustom]=useState<string[]>([]),[newType,setNewType]=useState('');
- useEffect(()=>{AsyncStorage.getItem('rk_ai_access_token_v1').then(x=>{if(x)setAiAccessToken(x)}).catch(()=>{});AsyncStorage.getItem('rk_ai_endpoint_v1').then(x=>{if(x)setAiEndpoint(x)}).catch(()=>{});Promise.all([AsyncStorage.getItem('rk_payments_v1'),AsyncStorage.getItem('rk_custom_labour_types')]).then(([r,t])=>{if(r){const a=JSON.parse(r);if(Array.isArray(a))setRecords(a.filter(x=>x&&typeof x.name==='string'&&Array.isArray(x.lines)))}if(t){const a=JSON.parse(t);if(Array.isArray(a))setCustom(a.filter(x=>typeof x==='string'))}}).catch(()=>Alert.alert('Storage','Saved data could not be loaded')).finally(()=>setReady(true))},[]);
- useEffect(()=>{if(ready)AsyncStorage.setItem('rk_payments_v1',JSON.stringify(records)).catch(()=>Alert.alert('Storage','Could not save records'))},[records,ready]);
+ useEffect(()=>{AsyncStorage.getItem('rk_ai_access_token_v1').then(x=>{if(x)setAiAccessToken(x)}).catch(()=>{});AsyncStorage.getItem('rk_ai_endpoint_v1').then(x=>{if(x)setAiEndpoint(x)}).catch(()=>{});Promise.all([AsyncStorage.getItem('rk_payments_v1'),AsyncStorage.getItem('rk_custom_labour_types')]).then(([r,t])=>{const result=readPaymentsWithMigration(r);setRecords(result.records);setStorageWriteAllowed(!result.needsReview);if(result.needsReview)Alert.alert('Data safety check','Some saved payment records need review. Automatic saving is paused to protect the original data. Export or contact support before editing.');if(t){try{const a=JSON.parse(t);if(Array.isArray(a))setCustom(a.filter(x=>typeof x==='string'))}catch{Alert.alert('Custom labour data','Saved custom labour types could not be read. Original data has not been changed.')}}}).catch(()=>{setStorageWriteAllowed(false);Alert.alert('Storage','Saved data could not be loaded. Automatic saving is paused to protect existing data.')}).finally(()=>setReady(true))},[]);
+ useEffect(()=>{if(ready&&storageWriteAllowed)AsyncStorage.setItem('rk_payments_v1',JSON.stringify(records)).catch(()=>Alert.alert('Storage','Could not save records'))},[records,ready,storageWriteAllowed]);
  const reset=()=>{setName('');setPhone('');setSite('');setDate(today());setLines(base());setPhoto(undefined);setEditing(null)};
  const goEntry=(p?:Payment)=>{if(p){setName(p.name);setPhone(p.phone);setSite(p.site);setDate(p.date);setLines(p.lines.map(l=>({...l})));setPhoto(p.imageUri);setEditing(p.id)}else reset();setPage('entry')};
  const update=(id:number,k:'description'|'persons'|'rate',v:string)=>setLines(old=>old.map(l=>l.id===id?{...l,[k]:v}:l));
